@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { FaceLandmarker, FilesetResolver, type NormalizedLandmark } from '@mediapipe/tasks-vision';
 import type {
   AudioState,
+  BabyMoodId,
   BrowState,
   EyeState,
   FaceTrackerSnapshot,
@@ -263,6 +264,7 @@ export function useFaceLandmarker() {
   const [currentMood, setCurrentMood] = useState<MoodAssessment | null>(null);
   const [moodSensitivity, setMoodSensitivityState] = useState<MoodSensitivityPreset>('baby_soft');
   const [moodRibbon, setMoodRibbon] = useState<MoodRibbonSample[]>([]);
+  const [unlockedMoodIds, setUnlockedMoodIds] = useState<BabyMoodId[]>([]);
   const [detectedFaceCount, setDetectedFaceCount] = useState(0);
   const [isCurrentFaceLikelyAdult, setIsCurrentFaceLikelyAdult] = useState(false);
   const [strictBabyOnly, setStrictBabyOnlyState] = useState(false);
@@ -273,6 +275,7 @@ export function useFaceLandmarker() {
   const lastMoodEmitAtRef = useRef(0);
   const lastMoodEmitKeyRef = useRef('');
   const moodRibbonRef = useRef<MoodRibbonSample[]>([]);
+  const unlockedMoodsRef = useRef<Set<BabyMoodId>>(new Set());
   const lastRibbonSampleAtRef = useRef(0);
   const strictBabyOnlyRef = useRef(false);
   const ignoredPointsRef = useRef<Array<{ x: number; y: number; expiresAt: number }>>([]);
@@ -451,9 +454,11 @@ export function useFaceLandmarker() {
     lastMoodEmitAtRef.current = 0;
     lastMoodEmitKeyRef.current = '';
     moodRibbonRef.current = [];
+    unlockedMoodsRef.current.clear();
     lastRibbonSampleAtRef.current = 0;
     setCurrentMood(null);
     setMoodRibbon([]);
+    setUnlockedMoodIds([]);
   }, []);
 
   const resetTracking = useCallback(() => {
@@ -494,9 +499,11 @@ export function useFaceLandmarker() {
     lastMoodEmitAtRef.current = 0;
     lastMoodEmitKeyRef.current = '';
     moodRibbonRef.current = [];
+    unlockedMoodsRef.current.clear();
     lastRibbonSampleAtRef.current = 0;
     setCurrentMood(null);
     setMoodRibbon([]);
+    setUnlockedMoodIds([]);
     setRuntimeError(null);
     updateAngleZoomState(0, 1);
   }, [updateAngleZoomState]);
@@ -984,10 +991,15 @@ export function useFaceLandmarker() {
                   const facialSignals = extractFacialSignals(
                     chosenCategories,
                     chosen.normCx,
-                    chosen.normCy
+                    chosen.normCy,
+                    chosen.landmarks
                   );
                   const mood = moodAnalyzerRef.current.update(facialSignals, audioState, nowMs);
                   latestMoodRef.current = mood;
+                  if (!unlockedMoodsRef.current.has(mood.id)) {
+                    unlockedMoodsRef.current.add(mood.id);
+                    setUnlockedMoodIds(Array.from(unlockedMoodsRef.current));
+                  }
                   const moodKey = `${mood.id}|${mood.changeTag ?? ''}|${mood.innerVoiceZh}|${mood.cueZh}|${mood.autoCaptureReason ?? ''}`;
                   if (
                     moodKey !== lastMoodEmitKeyRef.current &&
@@ -1193,6 +1205,7 @@ export function useFaceLandmarker() {
     currentMood,
     moodSensitivity,
     moodRibbon,
+    unlockedMoodIds,
     detectedFaceCount,
     isCurrentFaceLikelyAdult,
     strictBabyOnly,

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type PointerEvent } from 'react';
 import {
+  BookOpen,
   Camera,
   Download,
   Film,
@@ -18,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import type { BestShotItem, InputMode, MoodAccent, MoodRibbonSample } from './types/hud';
+import { MoodCatalogModal } from './components/MoodCatalogModal';
 
 const MOOD_RIBBON_BG: Record<MoodAccent, string> = {
   emerald: 'bg-emerald-400',
@@ -26,6 +28,7 @@ const MOOD_RIBBON_BG: Record<MoodAccent, string> = {
   indigo: 'bg-indigo-400',
   amber: 'bg-amber-400',
   rose: 'bg-rose-400',
+  violet: 'bg-violet-400',
   slate: 'bg-slate-400',
 };
 
@@ -53,6 +56,10 @@ const MOOD_CARD_STYLES: Record<MoodAccent, { border: string; badge: string }> = 
   rose: {
     border: 'border-rose-400/50',
     badge: 'bg-rose-500/20 text-rose-200 border-rose-400/35',
+  },
+  violet: {
+    border: 'border-violet-400/50',
+    badge: 'bg-violet-500/20 text-violet-200 border-violet-400/35',
   },
   slate: {
     border: 'border-slate-400/35',
@@ -92,6 +99,7 @@ export default function App() {
   const [cinemaMode, setCinemaMode] = useState(false);
   const [autoCaptureEnabled, setAutoCaptureEnabled] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [catalogOpen, setCatalogOpen] = useState(false);
   const [bestShots, setBestShots] = useState<BestShotItem[]>([]);
   const [previewShot, setPreviewShot] = useState<BestShotItem | null>(null);
 
@@ -129,6 +137,7 @@ export default function App() {
     currentMood,
     moodSensitivity,
     moodRibbon,
+    unlockedMoodIds,
     detectedFaceCount,
     isCurrentFaceLikelyAdult,
     strictBabyOnly,
@@ -1047,6 +1056,24 @@ export default function App() {
                     {delegate}
                   </button>
                 </div>
+
+                {/* 40-mood catalog button */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSettingsOpen(false);
+                    setCatalogOpen(true);
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl border border-teal-300/35 bg-teal-400/15 px-3 py-2 font-semibold text-teal-100 active:scale-95 transition"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <BookOpen className="h-3.5 w-3.5 text-teal-300" />
+                    <span>40 種心情圖鑑</span>
+                  </span>
+                  <span className="font-mono-hud text-[10px] text-teal-200">
+                    {unlockedMoodIds.length}/40
+                  </span>
+                </button>
               </div>
             </div>
           )}
@@ -1095,7 +1122,7 @@ export default function App() {
               </span>
             </h1>
             <p className="max-w-sm text-sm leading-relaxed text-slate-300">
-              即時偵測嵐嵐嘅眼神、張口比例、皺眉變化與哭叫停頓節奏，並可一鍵匯入舊片重溫加裝科技感 HUD。
+              即時偵測 40 種無聲表情心情、眼神與哭叫停頓節奏，並可一鍵匯入舊片重溫加裝科技感 HUD。
             </p>
           </div>
 
@@ -1130,6 +1157,15 @@ export default function App() {
             >
               <FolderUp className="h-4.5 w-4.5 text-teal-300" />
               <span>從相簿匯入短片測試</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCatalogOpen(true)}
+              className="glass-panel flex w-full items-center justify-center gap-2 rounded-2xl border-teal-300/30 px-5 py-2.5 text-xs font-semibold text-teal-200 active:scale-[0.98] transition"
+            >
+              <BookOpen className="h-4 w-4 text-teal-300" />
+              <span>瀏覽 40 種心情圖鑑</span>
             </button>
 
             <p className="text-center font-mono-hud text-[10px] tracking-wider text-slate-500">
@@ -1205,9 +1241,18 @@ export default function App() {
                         <span className="truncate">
                           {ribbonJourney.map((step) => `${step.emoji}${step.labelZh}`).join(' → ')}
                         </span>
-                        <span className="shrink-0 font-mono-hud text-[9px] text-slate-500">
-                          {mode === 'video' ? '點帶跳轉' : '15s'}
-                        </span>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <span className="font-mono-hud text-[9px] text-slate-500">
+                            {mode === 'video' ? '點帶跳轉' : '15s'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setCatalogOpen(true)}
+                            className="rounded-full border border-teal-300/35 bg-teal-400/15 px-1.5 py-0 font-mono-hud text-[9px] font-semibold leading-tight text-teal-200 active:scale-95 transition"
+                          >
+                            圖鑑 {unlockedMoodIds.length}/40
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>
@@ -1446,6 +1491,13 @@ export default function App() {
           </div>
         </div>
       )}
+      {/* 40-Mood Encyclopedia Modal */}
+      <MoodCatalogModal
+        open={catalogOpen}
+        onClose={() => setCatalogOpen(false)}
+        unlockedMoodIds={unlockedMoodIds}
+        activeMoodId={currentMood?.id ?? null}
+      />
     </div>
   );
 }

@@ -30,38 +30,110 @@ export interface BestShotItem {
   dayBadge: string;
 }
 
-export type BabyMoodId =
-  | 'happy'
-  | 'curious'
-  | 'babble_silent'
+export type MoodFamily =
+  | 'joy'
+  | 'curiosity'
+  | 'chatter'
   | 'sleepy'
-  | 'pouting'
+  | 'pout'
   | 'fussy'
-  | 'focused'
+  | 'quirky'
   | 'calm';
 
-export type MoodAccent = 'emerald' | 'cyan' | 'sky' | 'indigo' | 'amber' | 'rose' | 'slate';
+export type BabyMoodId =
+  // joy (6)
+  | 'grin_big'
+  | 'eye_smile'
+  | 'sweet_smile'
+  | 'shy_smile'
+  | 'smirk_cheeky'
+  | 'delighted_wow'
+  // curiosity (6)
+  | 'wide_eyed_wonder'
+  | 'curious_scan'
+  | 'head_tilt_curious'
+  | 'looking_up_dream'
+  | 'looking_down_study'
+  | 'side_eye_peek'
+  // chatter (6)
+  | 'babble_chat'
+  | 'o_mouth_coo'
+  | 'hungry_smack'
+  | 'blowing_bubbles'
+  | 'singing_mouth'
+  | 'lip_bite_play'
+  // sleepy (5)
+  | 'big_yawn'
+  | 'dozing_off'
+  | 'deep_sleep'
+  | 'zoned_out'
+  | 'rubbing_tired'
+  // pout (5)
+  | 'pout_grieved'
+  | 'want_hug'
+  | 'sulking_huff'
+  | 'about_to_cry'
+  | 'clingy_whine'
+  // fussy (5)
+  | 'frown_grumpy'
+  | 'crying_loud'
+  | 'nose_scrunch_ew'
+  | 'straining_push'
+  | 'restless_fussy'
+  // quirky (4)
+  | 'wink_flirt'
+  | 'skeptical_brow'
+  | 'crooked_mouth'
+  | 'puffy_cheeks'
+  // calm (3)
+  | 'focused_gaze'
+  | 'cozy_content'
+  | 'calm_zen';
+
+export type MoodAccent = 'emerald' | 'cyan' | 'sky' | 'indigo' | 'amber' | 'rose' | 'violet' | 'slate';
 
 export interface FacialExpressionSignals {
   smile: number;
+  smileLeft: number;
+  smileRight: number;
+  smileAsym: number;
+  cheekSquint: number;
+  cheekPuff: number;
   eyeBlink: number;
+  eyeBlinkLeft: number;
+  eyeBlinkRight: number;
+  blinkAsym: number;
   eyeWide: number;
   eyeSquint: number;
   browDown: number;
   browUp: number;
+  browInnerUp: number;
+  browOuterUp: number;
+  browAsym: number;
   jawOpen: number;
+  jawForward: number;
+  jawShift: number;
   mouthFrown: number;
   mouthPucker: number;
+  mouthFunnel: number;
   mouthPress: number;
+  mouthRoll: number;
+  mouthStretch: number;
+  mouthUpperUp: number;
+  mouthDimple: number;
+  mouthShift: number;
   noseSneer: number;
   gazeX: number;
   gazeY: number;
   headX: number;
   headY: number;
+  headTiltDeg: number;
 }
 
 export interface MoodAssessment {
   id: BabyMoodId;
+  family: MoodFamily;
+  familyLabelZh: string;
   labelZh: string;
   labelEn: string;
   emoji: string;

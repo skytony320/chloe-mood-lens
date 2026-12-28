@@ -20,6 +20,7 @@ const MOOD_ACCENT_HEX: Record<MoodAccent, string> = {
   indigo: '#818cf8',
   amber: '#fbbf24',
   rose: '#fb7185',
+  violet: '#a78bfa',
   slate: '#94a3b8',
 };
 
