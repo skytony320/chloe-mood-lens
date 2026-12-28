@@ -1,0 +1,13 @@
+node_modules
+client/node_modules
+server/node_modules
+client/dist
+.env
+.env.*
+!.env.example
+.git
+.gitignore
+client/public/wasm
+client/public/models
+*.log
+.DS_Store
