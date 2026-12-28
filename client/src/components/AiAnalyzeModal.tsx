@@ -58,7 +58,7 @@ interface AiAnalyzeModalProps {
   mode: InputMode;
   getVideoEl: () => HTMLVideoElement | null;
   mirrorX: boolean;
-  mediaStream: MediaStream | null;
+  getMediaStream: () => MediaStream | null;
   currentMood: MoodAssessment | null;
   moodRibbon: MoodRibbonSample[];
 }
@@ -71,13 +71,14 @@ export function AiAnalyzeModal({
   mode,
   getVideoEl,
   mirrorX,
-  mediaStream,
+  getMediaStream,
   currentMood,
   moodRibbon,
 }: AiAnalyzeModalProps) {
   const [stage, setStage] = useState<Stage>('setup');
   const [passcode, setPasscode] = useState(() => getStoredPasscode());
   const [passcodeRequired, setPasscodeRequired] = useState(true);
+  const [passcodeExpanded, setPasscodeExpanded] = useState(false);
   const [passcodeError, setPasscodeError] = useState<string | null>(null);
   const [context, setContext] = useState<ChloeContextSummary | null>(null);
   const [contextLoading, setContextLoading] = useState(false);
@@ -109,6 +110,9 @@ export function AiAnalyzeModal({
     setStage('setup');
     setErrorMsg(null);
     setPasscodeError(null);
+    setPasscodeExpanded(false);
+    setSelectedRedFlags([]);
+    setRedFlagOpen(false);
     setResult(null);
     setCapturedFrames([]);
 
@@ -182,6 +186,9 @@ export function AiAnalyzeModal({
       setContextLoading(false);
     }
   };
+
+  const activeVideoForLabel = getVideoEl();
+  const isPausedVideo = mode === 'video' && Boolean(activeVideoForLabel?.paused);
 
   const handleStartAnalyze = async () => {
     setErrorMsg(null);
@@ -279,9 +286,9 @@ export function AiAnalyzeModal({
       const clip = await collectMultimodalClip({
         videoEl,
         mirrorX,
-        mediaStream: mode === 'camera' ? mediaStream : null,
-        durationMs: 6000,
-        frameCount: 4,
+        mediaStream: mode === 'camera' ? getMediaStream() : null,
+        durationMs: isPausedVideo ? 0 : 6000,
+        frameCount: isPausedVideo ? 1 : 4,
         signal: controller.signal,
         onProgress: (progress, remSec, hasAudio) => {
           setCaptureProgress(progress);
@@ -418,34 +425,64 @@ export function AiAnalyzeModal({
           {/* Setup stage */}
           {stage === 'setup' && (
             <>
-              {/* Passcode row */}
+              {/* Passcode row (collapses neatly once verified!) */}
               {passcodeRequired && (
-                <div className="space-y-1.5 rounded-2xl border border-white/10 bg-white/[0.03] p-2.5">
-                  <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-200">
-                    <KeyRound className="h-3.5 w-3.5 text-teal-300" />
-                    <span>家庭通關碼（記於本機）</span>
-                  </label>
-                  <div className="flex gap-1.5">
-                    <input
-                      type="password"
-                      value={passcode}
-                      onChange={(e) => setPasscode(e.target.value)}
-                      placeholder="輸入 FAMILY_PASSCODE"
-                      className="flex-1 rounded-xl border border-white/15 bg-black/40 px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-teal-300/60 focus:outline-none"
-                    />
+                context && !passcodeError && !passcodeExpanded ? (
+                  <div className="flex items-center justify-between rounded-xl border border-teal-300/25 bg-teal-400/10 px-3 py-1.5 text-[10.5px]">
+                    <span className="flex items-center gap-1.5 text-teal-100">
+                      <KeyRound className="h-3.5 w-3.5 text-teal-300" />
+                      <span>家庭通關碼已驗證</span>
+                    </span>
                     <button
                       type="button"
-                      onClick={() => void handleLoadContext()}
-                      disabled={contextLoading}
-                      className="shrink-0 rounded-xl border border-teal-300/40 bg-teal-400/15 px-3 py-1.5 text-[11px] font-semibold text-teal-100 active:scale-95 transition"
+                      onClick={() => setPasscodeExpanded(true)}
+                      className="text-teal-300 underline-offset-2 hover:underline"
                     >
-                      {contextLoading ? '載入中' : '驗證'}
+                      更改
                     </button>
                   </div>
-                  {passcodeError && (
-                    <p className="text-[10.5px] text-rose-300">{passcodeError}</p>
-                  )}
-                </div>
+                ) : (
+                  <div className="space-y-1.5 rounded-2xl border border-white/10 bg-white/[0.03] p-2.5">
+                    <label className="flex items-center justify-between gap-1.5 text-[11px] font-semibold text-slate-200">
+                      <span className="flex items-center gap-1.5">
+                        <KeyRound className="h-3.5 w-3.5 text-teal-300" />
+                        <span>家庭通關碼（記於本機）</span>
+                      </span>
+                      {context && !passcodeError && (
+                        <button
+                          type="button"
+                          onClick={() => setPasscodeExpanded(false)}
+                          className="text-[10px] font-normal text-slate-400"
+                        >
+                          收起
+                        </button>
+                      )}
+                    </label>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="password"
+                        value={passcode}
+                        onChange={(e) => setPasscode(e.target.value)}
+                        placeholder="輸入 FAMILY_PASSCODE"
+                        className="flex-1 rounded-xl border border-white/15 bg-black/40 px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-teal-300/60 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPasscodeExpanded(false);
+                          void handleLoadContext();
+                        }}
+                        disabled={contextLoading}
+                        className="shrink-0 rounded-xl border border-teal-300/40 bg-teal-400/15 px-3 py-1.5 text-[11px] font-semibold text-teal-100 active:scale-95 transition"
+                      >
+                        {contextLoading ? '載入中' : '驗證'}
+                      </button>
+                    </div>
+                    {passcodeError && (
+                      <p className="text-[10.5px] text-rose-300">{passcodeError}</p>
+                    )}
+                  </div>
+                )
               )}
 
               {/* Context pills */}
@@ -570,7 +607,11 @@ export function AiAnalyzeModal({
                 ) : (
                   <>
                     <Sparkles className="h-4 w-4" />
-                    <span>採集 6 秒畫面＋聲音並深度讀心</span>
+                    <span>
+                      {isPausedVideo
+                        ? '分析當前靜止畫面'
+                        : '採集 6 秒畫面＋聲音並深度讀心'}
+                    </span>
                   </>
                 )}
               </button>

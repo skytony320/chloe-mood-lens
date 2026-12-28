@@ -4,7 +4,9 @@ import {
   RateLimiter,
   buildInteractionsInput,
   buildSystemInstruction,
+  buildVertexGenerateContentBody,
   extractTextFromInteractionResponse,
+  extractTextFromVertexResponse,
   formatGeminiErrorMessage,
   sanitizeAnalysisResult,
   validateAnalyzePayload,
@@ -25,23 +27,6 @@ export async function onRequestPost({ request, env }) {
         error: '需要輸入正確嘅家庭通關碼先可以使用 AI 讀心功能。',
       },
       { status: 401 }
-    );
-  }
-
-  const clientKey =
-    providedPasscode ||
-    request.headers.get('CF-Connecting-IP') ||
-    'family';
-  const rate = rateLimiter.checkAndConsume(clientKey);
-  if (!rate.allowed) {
-    return Response.json(
-      {
-        ok: false,
-        code: 'RATE_LIMITED',
-        error: rate.reason,
-        remaining: { hour: rate.remainingHour, day: rate.remainingDay },
-      },
-      { status: 429 }
     );
   }
 
@@ -66,6 +51,7 @@ export async function onRequestPost({ request, env }) {
   const { payload } = validation;
   const context = await fetchChloeContextFromEnv(env);
   const model = env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
+  const backend = env.GEMINI_BACKEND === 'vertex' ? 'vertex' : 'interactions';
 
   if (payload.redFlags.length > 0 && !env.GEMINI_API_KEY) {
     return Response.json({
@@ -73,7 +59,6 @@ export async function onRequestPost({ request, env }) {
       model: 'safety-circuit-breaker',
       context,
       analysis: sanitizeAnalysisResult({ redFlagTriggered: true }, payload.redFlags, context),
-      remaining: { hour: rate.remainingHour, day: rate.remainingDay },
     });
   }
 
@@ -88,16 +73,44 @@ export async function onRequestPost({ request, env }) {
     );
   }
 
-  try {
-    const geminiResp = await fetch(
-      'https://generativelanguage.googleapis.com/v1/interactions',
+  const clientKey =
+    providedPasscode ||
+    request.headers.get('CF-Connecting-IP') ||
+    'family';
+  const rate = rateLimiter.checkAndConsume(clientKey);
+  if (!rate.allowed) {
+    return Response.json(
       {
-        method: 'POST',
-        headers: {
+        ok: false,
+        code: 'RATE_LIMITED',
+        error: rate.reason,
+        remaining: { hour: rate.remainingHour, day: rate.remainingDay },
+      },
+      { status: 429 }
+    );
+  }
+
+  const refundedRemaining = {
+    hour: Math.min(30, rate.remainingHour + 1),
+    day: Math.min(100, rate.remainingDay + 1),
+  };
+
+  try {
+    const isVertex = backend === 'vertex';
+    const upstreamUrl = isVertex
+      ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`
+      : 'https://generativelanguage.googleapis.com/v1/interactions';
+
+    const upstreamHeaders = isVertex
+      ? { 'Content-Type': 'application/json' }
+      : {
           'Content-Type': 'application/json',
           'x-goog-api-key': env.GEMINI_API_KEY,
-        },
-        body: JSON.stringify({
+        };
+
+    const upstreamBody = isVertex
+      ? buildVertexGenerateContentBody(payload, context)
+      : {
           model,
           system_instruction: buildSystemInstruction(),
           input: buildInteractionsInput(payload, context),
@@ -107,11 +120,16 @@ export async function onRequestPost({ request, env }) {
             mime_type: 'application/json',
             schema: ANALYZE_RESPONSE_SCHEMA,
           },
-        }),
-      }
-    );
+        };
+
+    const geminiResp = await fetch(upstreamUrl, {
+      method: 'POST',
+      headers: upstreamHeaders,
+      body: JSON.stringify(upstreamBody),
+    });
 
     if (!geminiResp.ok) {
+      rateLimiter.refundLast(clientKey);
       const errText = await geminiResp.text();
       if (payload.redFlags.length > 0) {
         return Response.json({
@@ -119,7 +137,7 @@ export async function onRequestPost({ request, env }) {
           model: 'safety-circuit-breaker',
           context,
           analysis: sanitizeAnalysisResult({ redFlagTriggered: true }, payload.redFlags, context),
-          remaining: { hour: rate.remainingHour, day: rate.remainingDay },
+          remaining: refundedRemaining,
         });
       }
       const formatted = formatGeminiErrorMessage(errText, geminiResp.status);
@@ -128,14 +146,16 @@ export async function onRequestPost({ request, env }) {
           ok: false,
           code: formatted.code,
           error: formatted.error,
-          remaining: { hour: rate.remainingHour, day: rate.remainingDay },
+          remaining: refundedRemaining,
         },
         { status: formatted.status }
       );
     }
 
     const data = await geminiResp.json();
-    const rawText = extractTextFromInteractionResponse(data);
+    const rawText = isVertex
+      ? extractTextFromVertexResponse(data)
+      : extractTextFromInteractionResponse(data);
     let parsed = {};
     if (rawText) {
       try {
@@ -154,13 +174,14 @@ export async function onRequestPost({ request, env }) {
       remaining: { hour: rate.remainingHour, day: rate.remainingDay },
     });
   } catch (err) {
+    rateLimiter.refundLast(clientKey);
     if (payload.redFlags.length > 0) {
       return Response.json({
         ok: true,
         model: 'safety-circuit-breaker',
         context,
         analysis: sanitizeAnalysisResult({ redFlagTriggered: true }, payload.redFlags, context),
-        remaining: { hour: rate.remainingHour, day: rate.remainingDay },
+        remaining: refundedRemaining,
       });
     }
     const formatted = formatGeminiErrorMessage(err, 502);
@@ -169,7 +190,7 @@ export async function onRequestPost({ request, env }) {
         ok: false,
         code: formatted.code,
         error: formatted.error,
-        remaining: { hour: rate.remainingHour, day: rate.remainingDay },
+        remaining: refundedRemaining,
       },
       { status: formatted.status }
     );

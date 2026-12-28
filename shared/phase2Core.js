@@ -222,21 +222,25 @@ export function buildChloeContextSummary(recordsJson, sourceLabel = 'fallback', 
     };
   }
 
-  // Check vaccines within past 72h or upcoming 24h
+  // Check vaccines within past 72h (completed) or upcoming 24h (scheduled/pending)
   const vaccines = Array.isArray(recordsJson.vaccines) ? recordsJson.vaccines : [];
   const notableVaccines = [];
   for (const v of vaccines) {
     if (!v || typeof v !== 'object') continue;
-    const vDateStr = v.actual_date || v.date || v.scheduled_date || v.due_date;
+    const isCompleted = v.status === 'completed' || v.status === 'done';
+    const vDateStr = isCompleted
+      ? v.completed_date || v.actual_date || v.date
+      : v.target_date || v.scheduled_date || v.due_date || v.date;
     const vMs = parseIsoDateUtcMs(vDateStr);
     if (vMs === null) continue;
     const diffDays = Math.round((todayMs - vMs) / 86_400_000);
     const vName = v.name_zh || v.name || v.vaccine_name || '疫苗';
-    if (diffDays >= 0 && diffDays <= 3 && (v.status === 'completed' || v.status === 'done' || v.actual_date)) {
+    const vLabel = v.dose ? `${vName}（${v.dose}）` : vName;
+    if (isCompleted && diffDays >= 0 && diffDays <= 3) {
       base.vaccineWithin72h = true;
-      notableVaccines.push(`${vDateStr} 已接種 ${vName}`);
-    } else if (diffDays >= -1 && diffDays <= 0 && v.status !== 'completed' && v.status !== 'done') {
-      notableVaccines.push(`${vDateStr} 預計／安排 ${vName}`);
+      notableVaccines.push(`${vDateStr} 已接種 ${vLabel}`);
+    } else if (!isCompleted && diffDays >= -1 && diffDays <= 0) {
+      notableVaccines.push(`${vDateStr} 預計接種 ${vLabel}`);
     }
   }
   if (notableVaccines.length > 0) {
@@ -524,6 +528,54 @@ export function sanitizeAnalysisResult(rawParsed, selectedRedFlagIds = [], chloe
   };
 }
 
+export function buildVertexGenerateContentBody(payload, chloeContext) {
+  const parts = [{ text: buildUserPromptText(payload, chloeContext) }];
+
+  for (const frame of payload.frames) {
+    parts.push({
+      inlineData: {
+        mimeType: frame.mime_type,
+        data: frame.data,
+      },
+    });
+  }
+
+  if (payload.audio) {
+    parts.push({
+      inlineData: {
+        mimeType: payload.audio.mime_type,
+        data: payload.audio.data,
+      },
+    });
+  }
+
+  return {
+    systemInstruction: {
+      parts: [{ text: buildSystemInstruction() }],
+    },
+    contents: [
+      {
+        role: 'user',
+        parts,
+      },
+    ],
+    generationConfig: {
+      responseMimeType: 'application/json',
+      responseSchema: ANALYZE_RESPONSE_SCHEMA,
+    },
+  };
+}
+
+export function extractTextFromVertexResponse(data) {
+  if (!data || typeof data !== 'object') return '';
+  const parts = data.candidates?.[0]?.content?.parts;
+  if (!Array.isArray(parts)) return '';
+  return parts
+    .filter((p) => typeof p?.text === 'string')
+    .map((p) => p.text)
+    .join('');
+}
+
 export function extractTextFromInteractionResponse(data) {
   if (!data || typeof data !== 'object') return '';
   if (typeof data.output_text === 'string' && data.output_text.trim()) {
@@ -603,6 +655,13 @@ export class RateLimiter {
       remainingDay: Math.max(0, this.maxPerDay - withinDay.length),
     };
   }
+
+  refundLast(key = 'global') {
+    const prev = this.buckets.get(key);
+    if (!prev || prev.length === 0) return;
+    prev.pop();
+    this.buckets.set(key, prev);
+  }
 }
 
 export function formatGeminiErrorMessage(errOrText, status = 502) {
@@ -612,7 +671,15 @@ export function formatGeminiErrorMessage(errOrText, status = 502) {
       status: 400,
       code: 'GEO_UNSUPPORTED',
       error:
-        '目前伺服器所在地區不支援 Gemini Developer API（User location is not supported）。如喺香港本機直連，請於支援地區部署後端／Smart Placement，或改用 Vertex AI 地區端點。',
+        '目前請求經過香港節點直連 Gemini Developer API，被 Google 地區政策限制（User location is not supported）。可於 Google Cloud 為專案啟用 Billing 並切換後端設定 GEMINI_BACKEND=vertex 使用官方 Vertex AI 端點。',
+    };
+  }
+  if (msg.includes('requires billing to be enabled')) {
+    return {
+      status: 403,
+      code: 'BILLING_REQUIRED',
+      error:
+        'Vertex AI 端點需要 Google Cloud 專案啟用 Billing 後方可使用；請於 GCP Console 開通結算再試。',
     };
   }
   if (msg.includes('API_KEY_INVALID') || status === 401 || status === 403) {

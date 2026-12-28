@@ -419,6 +419,8 @@ export default function App() {
     resetTracking();
     clearBestShots();
     setSettingsOpen(false);
+    setCatalogOpen(false);
+    setAiModalOpen(false);
     setMode('idle');
   }, [cleanupClipUrl, clearBestShots, detach, resetTracking, stopCameraStream]);
 
@@ -1527,7 +1529,7 @@ export default function App() {
         mode={mode}
         getVideoEl={() => (mode === 'camera' ? liveVideoRef.current : clipVideoRef.current)}
         mirrorX={mode === 'camera' && facingMode === 'user'}
-        mediaStream={streamRef.current}
+        getMediaStream={() => streamRef.current}
         currentMood={currentMood}
         moodRibbon={moodRibbon}
       />

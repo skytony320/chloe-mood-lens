@@ -102,6 +102,15 @@ export async function collectMultimodalClip(opts: {
   } = opts;
 
   const frames: CapturedFrame[] = [];
+
+  // Instant single-frame capture (used when imported clip is paused)
+  if (durationMs <= 0 || frameCount <= 1) {
+    const single = captureResizedFrame(videoEl, mirrorX);
+    if (single) frames.push(single);
+    onProgress?.(1, 0, false);
+    return { frames, audio: null };
+  }
+
   let audioRecorder: MediaRecorder | null = null;
   const audioChunks: BlobPart[] = [];
   const audioMime = pickSupportedAudioMime();

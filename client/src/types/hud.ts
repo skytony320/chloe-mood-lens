@@ -256,6 +256,7 @@ export interface Phase2HealthResponse {
   app: string;
   phase: number;
   runtime?: string;
+  backend?: string;
   model: string;
   geminiConfigured: boolean;
   passcodeRequired: boolean;
