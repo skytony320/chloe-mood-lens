@@ -206,3 +206,85 @@ export interface VideoDisplayRect {
   drawW: number;
   drawH: number;
 }
+
+// ── Phase 2: AI Multimodal Mind-Reading + Red-Flag Circuit Breaker ──
+
+export type ContextPillId =
+  | 'just_fed'
+  | 'diaper_pending'
+  | 'sleepy_time'
+  | 'vaccine_48h'
+  | 'just_burped';
+
+export type RedFlagId =
+  | 'fever_38'
+  | 'projectile_or_bilious_vomit'
+  | 'blood_or_clay_stool'
+  | 'milk_drop_30pct'
+  | 'wet_diapers_low'
+  | 'lethargic_unresponsive'
+  | 'high_pitched_cry';
+
+export interface ChloeContextSummary {
+  source: string;
+  todayHkt: string;
+  dayAge: number;
+  dayBadge: string;
+  birthDate: string;
+  netWeightKg: number | null;
+  netWeightDate: string | null;
+  netWeightConditionZh: string | null;
+  milkTargetMl: { min: number; max: number } | null;
+  dailyLog: {
+    date: string;
+    dayAge: number | null;
+    isToday: boolean;
+    milkMl: number | null;
+    feedsCount: number | null;
+    effectiveWetDiapers: number | null;
+    stoolCount: number | null;
+    notes: string | null;
+    statusNoteZh: string;
+  } | null;
+  recentVaccineNoteZh: string | null;
+  vaccineWithin72h: boolean;
+  dataUpdatedAt: string | null;
+}
+
+export interface Phase2HealthResponse {
+  ok: boolean;
+  app: string;
+  phase: number;
+  runtime?: string;
+  model: string;
+  geminiConfigured: boolean;
+  passcodeRequired: boolean;
+  contextSource: string;
+  timestamp: string;
+}
+
+export interface AiCauseItem {
+  labelZh: string;
+  probabilityPct: number;
+  rationaleZh: string;
+}
+
+export interface AiMoodAnalysis {
+  headlineZh: string;
+  innerVoiceZh: string;
+  audioObservationZh: string;
+  visualObservationZh: string;
+  topCauses: AiCauseItem[];
+  careStepsZh: string[];
+  redFlagTriggered: boolean;
+  redFlagReasonsZh: string[];
+  disclaimerZh: string;
+}
+
+export interface AiAnalyzeResponse {
+  ok: boolean;
+  model: string;
+  context: ChloeContextSummary;
+  analysis: AiMoodAnalysis;
+  remaining?: { hour: number; day: number };
+}

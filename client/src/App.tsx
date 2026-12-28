@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { BestShotItem, InputMode, MoodAccent, MoodRibbonSample } from './types/hud';
 import { MoodCatalogModal } from './components/MoodCatalogModal';
+import { AiAnalyzeModal } from './components/AiAnalyzeModal';
 
 const MOOD_RIBBON_BG: Record<MoodAccent, string> = {
   emerald: 'bg-emerald-400',
@@ -100,6 +101,7 @@ export default function App() {
   const [autoCaptureEnabled, setAutoCaptureEnabled] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [catalogOpen, setCatalogOpen] = useState(false);
+  const [aiModalOpen, setAiModalOpen] = useState(false);
   const [bestShots, setBestShots] = useState<BestShotItem[]>([]);
   const [previewShot, setPreviewShot] = useState<BestShotItem | null>(null);
 
@@ -1319,23 +1321,33 @@ export default function App() {
             )}
 
             {/* Thumb-zone Action Bar */}
-            <div className="flex items-center justify-around gap-3 pt-1">
+            <div className="flex items-center justify-around gap-2 pt-1">
               {mode === 'camera' ? (
                 <>
                   <button
                     type="button"
                     onClick={handleImportClick}
-                    className="glass-panel flex h-14 w-20 flex-col items-center justify-center gap-1 rounded-2xl text-slate-200 active:scale-95 transition"
+                    className="glass-panel flex h-14 w-16 flex-col items-center justify-center gap-1 rounded-2xl text-slate-200 active:scale-95 transition"
                   >
                     <FolderUp className="h-5 w-5 text-teal-300" />
-                    <span className="text-[10px] font-medium">相簿匯入</span>
+                    <span className="text-[10px] font-medium">相簿</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setAiModalOpen(true)}
+                    aria-label="AI 深度讀心"
+                    className="glass-cyan flex h-14 w-16 flex-col items-center justify-center gap-1 rounded-2xl text-teal-100 active:scale-95 transition"
+                  >
+                    <Sparkles className="h-5 w-5 text-teal-300" />
+                    <span className="text-[10px] font-bold">AI 讀心</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => void handleSnapshot()}
                     aria-label="儲存 HUD 截圖"
-                    className="group relative flex h-[72px] w-[72px] items-center justify-center rounded-full border-2 border-teal-300 bg-teal-300/15 shadow-[0_0_24px_rgba(56,242,216,0.3)] active:scale-95 transition"
+                    className="group relative flex h-[72px] w-[72px] shrink-0 items-center justify-center rounded-full border-2 border-teal-300 bg-teal-300/15 shadow-[0_0_24px_rgba(56,242,216,0.3)] active:scale-95 transition"
                   >
                     <span className="flex h-14 w-14 flex-col items-center justify-center rounded-full bg-teal-300 text-[#041114] group-active:bg-teal-200">
                       <ImageDown className="h-5 w-5" />
@@ -1346,10 +1358,10 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => void handleFlipCamera()}
-                    className="glass-panel flex h-14 w-20 flex-col items-center justify-center gap-1 rounded-2xl text-slate-200 active:scale-95 transition"
+                    className="glass-panel flex h-14 w-16 flex-col items-center justify-center gap-1 rounded-2xl text-slate-200 active:scale-95 transition"
                   >
                     <RefreshCw className="h-5 w-5 text-teal-300" />
-                    <span className="text-[10px] font-medium">切換鏡頭</span>
+                    <span className="text-[10px] font-medium">換鏡</span>
                   </button>
                 </>
               ) : (
@@ -1357,13 +1369,22 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => void startCamera(facingMode)}
-                    className="glass-panel flex h-14 w-20 flex-col items-center justify-center gap-1 rounded-2xl text-slate-200 active:scale-95 transition"
+                    className="glass-panel flex h-14 w-16 flex-col items-center justify-center gap-1 rounded-2xl text-slate-200 active:scale-95 transition"
                   >
                     <Camera className="h-5 w-5 text-teal-300" />
-                    <span className="text-[10px] font-medium">返回鏡頭</span>
+                    <span className="text-[10px] font-medium">鏡頭</span>
                   </button>
 
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setAiModalOpen(true)}
+                      aria-label="AI 深度讀心"
+                      className="glass-cyan flex h-12 w-12 items-center justify-center rounded-full text-teal-200 active:scale-95 transition"
+                      title="AI 深度讀心"
+                    >
+                      <Sparkles className="h-5 w-5" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => void handleTogglePlay()}
@@ -1386,10 +1407,10 @@ export default function App() {
                   <button
                     type="button"
                     onClick={handleImportClick}
-                    className="glass-panel flex h-14 w-20 flex-col items-center justify-center gap-1 rounded-2xl text-slate-200 active:scale-95 transition"
+                    className="glass-panel flex h-14 w-16 flex-col items-center justify-center gap-1 rounded-2xl text-slate-200 active:scale-95 transition"
                   >
                     <FolderUp className="h-5 w-5 text-teal-300" />
-                    <span className="text-[10px] font-medium">換一條片</span>
+                    <span className="text-[10px] font-medium">換片</span>
                   </button>
                 </>
               )}
@@ -1497,6 +1518,18 @@ export default function App() {
         onClose={() => setCatalogOpen(false)}
         unlockedMoodIds={unlockedMoodIds}
         activeMoodId={currentMood?.id ?? null}
+      />
+
+      {/* Phase 2 AI Multimodal Mind-Reading Modal */}
+      <AiAnalyzeModal
+        open={aiModalOpen}
+        onClose={() => setAiModalOpen(false)}
+        mode={mode}
+        getVideoEl={() => (mode === 'camera' ? liveVideoRef.current : clipVideoRef.current)}
+        mirrorX={mode === 'camera' && facingMode === 'user'}
+        mediaStream={streamRef.current}
+        currentMood={currentMood}
+        moodRibbon={moodRibbon}
       />
     </div>
   );
