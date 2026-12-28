@@ -528,6 +528,20 @@ export function sanitizeAnalysisResult(rawParsed, selectedRedFlagIds = [], chloe
   };
 }
 
+export function buildVertexGenerateContentUrl(model, apiKey, projectId = '', location = 'global') {
+  const safeModel = encodeURIComponent(model || DEFAULT_GEMINI_MODEL);
+  const safeKey = encodeURIComponent(apiKey || '');
+  const proj = String(projectId || '').trim();
+  const loc = String(location || 'global').trim() || 'global';
+  if (proj) {
+    const safeProj = encodeURIComponent(proj);
+    const safeLoc = encodeURIComponent(loc);
+    const host = loc === 'global' ? 'aiplatform.googleapis.com' : `${safeLoc}-aiplatform.googleapis.com`;
+    return `https://${host}/v1/projects/${safeProj}/locations/${safeLoc}/publishers/google/models/${safeModel}:generateContent?key=${safeKey}`;
+  }
+  return `https://aiplatform.googleapis.com/v1/publishers/google/models/${safeModel}:generateContent?key=${safeKey}`;
+}
+
 export function buildVertexGenerateContentBody(payload, chloeContext) {
   const parts = [{ text: buildUserPromptText(payload, chloeContext) }];
 
@@ -680,6 +694,14 @@ export function formatGeminiErrorMessage(errOrText, status = 502) {
       code: 'BILLING_REQUIRED',
       error:
         'Vertex AI 端點需要 Google Cloud 專案啟用 Billing 後方可使用；請於 GCP Console 開通結算再試。',
+    };
+  }
+  if (msg.includes('eligible paid billing account in a supported region')) {
+    return {
+      status: 403,
+      code: 'REGION_OR_TRIAL_BLOCKED',
+      error:
+        'Google Vertex AI 拒絕此帳單帳戶存取：需於支援地區使用正式付費帳單帳戶（目前免費試用帳戶或香港地區受 Google 服務條款限制）。',
     };
   }
   if (msg.includes('API_KEY_INVALID') || status === 401 || status === 403) {

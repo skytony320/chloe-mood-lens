@@ -13,6 +13,7 @@ import {
   buildInteractionsInput,
   buildSystemInstruction,
   buildVertexGenerateContentBody,
+  buildVertexGenerateContentUrl,
   extractTextFromInteractionResponse,
   extractTextFromVertexResponse,
   formatGeminiErrorMessage,
@@ -193,7 +194,12 @@ app.post('/api/analyze', async (req, res) => {
   try {
     let rawText = '';
     if (GEMINI_BACKEND === 'vertex') {
-      const vertexUrl = `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent?key=${encodeURIComponent(process.env.GEMINI_API_KEY)}`;
+      const vertexUrl = buildVertexGenerateContentUrl(
+        GEMINI_MODEL,
+        process.env.GEMINI_API_KEY,
+        process.env.GCP_PROJECT_ID,
+        process.env.VERTEX_LOCATION || 'global'
+      );
       const vertexResp = await fetch(vertexUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

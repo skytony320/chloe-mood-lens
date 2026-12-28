@@ -5,6 +5,7 @@ import {
   buildInteractionsInput,
   buildSystemInstruction,
   buildVertexGenerateContentBody,
+  buildVertexGenerateContentUrl,
   extractTextFromInteractionResponse,
   extractTextFromVertexResponse,
   formatGeminiErrorMessage,
@@ -98,7 +99,12 @@ export async function onRequestPost({ request, env }) {
   try {
     const isVertex = backend === 'vertex';
     const upstreamUrl = isVertex
-      ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`
+      ? buildVertexGenerateContentUrl(
+          model,
+          env.GEMINI_API_KEY,
+          env.GCP_PROJECT_ID,
+          env.VERTEX_LOCATION || 'global'
+        )
       : 'https://generativelanguage.googleapis.com/v1/interactions';
 
     const upstreamHeaders = isVertex
