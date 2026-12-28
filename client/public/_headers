@@ -1,0 +1,9 @@
+/wasm/*.wasm
+  Content-Type: application/wasm
+  Cache-Control: public, max-age=604800, immutable
+
+/models/*.task
+  Cache-Control: public, max-age=604800, immutable
+
+/manifest.webmanifest
+  Content-Type: application/manifest+json; charset=utf-8
