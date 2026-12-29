@@ -15,6 +15,7 @@ import {
   computeExportDimensions,
   pickSupportedVideoFormat,
   renderExportCompositeFrame,
+  waitForVideoSeek,
   type ExportStyle,
   type ExportSubtitleLang,
   type ExportVideoResult,
@@ -28,6 +29,7 @@ interface VideoExportModalProps {
   dayBadge: string;
   cinemaMode: boolean;
   onSetCinemaMode: (val: boolean) => void;
+  ensureAudioContext: () => Promise<unknown>;
   getVideoEl: () => HTMLVideoElement | null;
   getHudCanvas: () => HTMLCanvasElement | null;
   getAudioCaptureStream: () => MediaStream | null;
@@ -55,6 +57,7 @@ export function VideoExportModal({
   dayBadge,
   cinemaMode,
   onSetCinemaMode,
+  ensureAudioContext,
   getVideoEl,
   getHudCanvas,
   getAudioCaptureStream,
@@ -78,14 +81,23 @@ export function VideoExportModal({
   const [result, setResult] = useState<ExportVideoResult | null>(null);
 
   const recorderRef = useRef<MediaRecorder | null>(null);
+  const canvasStreamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number | null>(null);
   const chunksRef = useRef<BlobPart[]>([]);
   const cancelledRef = useRef(false);
+  const recorderErrorRef = useRef<string | null>(null);
   const resultUrlRef = useRef<string | null>(null);
   const recStartWallRef = useRef(0);
+  const recordStartClipTimeRef = useRef(0);
+  const recordEndClipTimeRef = useRef(0);
   const prevLoopRef = useRef(true);
   const endedHandlerRef = useRef<(() => void) | null>(null);
   const activeVideoRef = useRef<HTMLVideoElement | null>(null);
+  const onRecordingStateChangeRef = useRef(onRecordingStateChange);
+
+  useEffect(() => {
+    onRecordingStateChangeRef.current = onRecordingStateChange;
+  }, [onRecordingStateChange]);
 
   const supportedFormat = useMemo(() => pickSupportedVideoFormat(), []);
 
@@ -108,6 +120,12 @@ export function VideoExportModal({
       window.cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
+    if (canvasStreamRef.current) {
+      for (const track of canvasStreamRef.current.getTracks()) {
+        track.stop();
+      }
+      canvasStreamRef.current = null;
+    }
     const vid = activeVideoRef.current;
     if (vid) {
       if (endedHandlerRef.current) {
@@ -117,8 +135,8 @@ export function VideoExportModal({
       vid.loop = prevLoopRef.current;
       activeVideoRef.current = null;
     }
-    onRecordingStateChange(false);
-  }, [onRecordingStateChange]);
+    onRecordingStateChangeRef.current(false);
+  }, []);
 
   useEffect(() => {
     if (open && stage === 'setup') {
@@ -127,6 +145,7 @@ export function VideoExportModal({
     }
   }, [cinemaMode, open, stage]);
 
+  // Strictly unmount-only cleanup so parent re-renders never abort an active recording!
   useEffect(() => {
     return () => {
       cancelledRef.current = true;
@@ -137,10 +156,31 @@ export function VideoExportModal({
           // ignore
         }
       }
-      cleanupRecordingHandles();
-      cleanupResultUrl();
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      if (canvasStreamRef.current) {
+        for (const track of canvasStreamRef.current.getTracks()) {
+          track.stop();
+        }
+        canvasStreamRef.current = null;
+      }
+      if (activeVideoRef.current) {
+        if (endedHandlerRef.current) {
+          activeVideoRef.current.removeEventListener('ended', endedHandlerRef.current);
+          endedHandlerRef.current = null;
+        }
+        activeVideoRef.current.loop = prevLoopRef.current;
+        activeVideoRef.current = null;
+      }
+      if (resultUrlRef.current) {
+        URL.revokeObjectURL(resultUrlRef.current);
+        resultUrlRef.current = null;
+      }
+      onRecordingStateChangeRef.current(false);
     };
-  }, [cleanupRecordingHandles, cleanupResultUrl]);
+  }, []);
 
   const stopRecording = useCallback((cancel = false) => {
     cancelledRef.current = cancel;
@@ -180,6 +220,9 @@ export function VideoExportModal({
       return;
     }
 
+    // 1. Resume AudioContext inside user gesture so Web Audio capture streams continuously
+    await ensureAudioContext();
+
     // Align live HUD style to chosen export style so the overlay matches!
     onSetCinemaMode(style === 'cinema');
 
@@ -193,24 +236,52 @@ export function VideoExportModal({
       return;
     }
 
-    // Prepare video playback position
+    // 2. Disable loop both imperatively & declaratively BEFORE seeking/playing
     prevLoopRef.current = videoEl.loop;
     videoEl.loop = false;
     activeVideoRef.current = videoEl;
+    onRecordingStateChangeRef.current(true);
 
-    if (startFromBeginning) {
-      videoEl.currentTime = 0;
-      onPreparePlaybackFromStart();
+    try {
+      videoEl.pause();
+    } catch {
+      // ignore
     }
+
+    // 3. Await true seek to 0.00s so export never starts near the end (e.g. last 4s!)
+    if (startFromBeginning) {
+      onPreparePlaybackFromStart();
+      await waitForVideoSeek(videoEl, 0, 2500);
+    }
+
+    recordStartClipTimeRef.current = videoEl.currentTime || 0;
+    recordEndClipTimeRef.current = recordStartClipTimeRef.current;
+    recorderErrorRef.current = null;
+
+    // 4. Draw initial frame onto canvas BEFORE starting MediaRecorder
+    renderExportCompositeFrame(outCtx, {
+      videoEl,
+      hudCanvas: getHudCanvas(),
+      width,
+      height,
+      dayBadge,
+      mood: getLatestMood(),
+      telemetry: getLatestTelemetry(),
+      style,
+      subtitleLang,
+      showAudioBar,
+      customCaptionZh,
+    });
 
     // Combine canvas video track + optional Web Audio capture track
     const canvasStream = outCanvas.captureStream(30);
+    canvasStreamRef.current = canvasStream;
     const tracks: MediaStreamTrack[] = [...canvasStream.getVideoTracks()];
     let hasAudio = false;
     if (includeAudio) {
       const audioStream = getAudioCaptureStream();
       const audioTracks = audioStream ? audioStream.getAudioTracks() : [];
-      if (audioTracks.length > 0) {
+      if (audioTracks.length > 0 && audioTracks[0].readyState === 'live') {
         tracks.push(audioTracks[0]);
         hasAudio = true;
       }
@@ -242,9 +313,17 @@ export function VideoExportModal({
       }
     };
 
+    recorder.onerror = (ev) => {
+      const errObj = (ev as unknown as { error?: Error }).error;
+      recorderErrorRef.current = errObj?.message || '錄影編碼器發生錯誤';
+    };
+
     recorder.onstop = () => {
       const wasCancelled = cancelledRef.current;
-      const elapsedSec = Math.max(0.1, (performance.now() - recStartWallRef.current) / 1000);
+      const errMessage = recorderErrorRef.current;
+      const wallElapsedSec = Math.max(0.1, (performance.now() - recStartWallRef.current) / 1000);
+      const clipSpanSec = Math.max(0, recordEndClipTimeRef.current - recordStartClipTimeRef.current);
+      const durationSec = Math.max(wallElapsedSec, clipSpanSec);
       cleanupRecordingHandles();
       recorderRef.current = null;
 
@@ -252,6 +331,13 @@ export function VideoExportModal({
         chunksRef.current = [];
         setStage('setup');
         onToast('已取消短片匯出');
+        return;
+      }
+
+      if (errMessage) {
+        chunksRef.current = [];
+        setErrorMsg(`短片編碼失敗：${errMessage}`);
+        setStage('setup');
         return;
       }
 
@@ -270,22 +356,41 @@ export function VideoExportModal({
         url,
         mimeType: actualMime,
         ext: actualExt,
-        durationSec: elapsedSec,
+        durationSec,
         width,
         height,
         hasAudio,
       });
       setStage('done');
-      onToast(`匯出完成（${actualExt.toUpperCase()}）！`);
+      onToast(`匯出完成（${actualExt.toUpperCase()}，${durationSec.toFixed(1)}s）！`);
     };
 
     const onEnded = () => {
+      const curDuration = videoEl.duration || clipDuration;
+      if (!videoEl.ended && curDuration > 0 && videoEl.currentTime < curDuration - 0.15) {
+        return;
+      }
+      recordEndClipTimeRef.current = curDuration || videoEl.currentTime || recordEndClipTimeRef.current;
+      // Draw final composite frame right before finalizing recorder
+      renderExportCompositeFrame(outCtx, {
+        videoEl,
+        hudCanvas: getHudCanvas(),
+        width,
+        height,
+        dayBadge,
+        mood: getLatestMood(),
+        telemetry: getLatestTelemetry(),
+        style,
+        subtitleLang,
+        showAudioBar,
+        customCaptionZh,
+      });
       stopRecording(false);
     };
     endedHandlerRef.current = onEnded;
     videoEl.addEventListener('ended', onEnded, { once: true });
 
-    // Start playback & recorder
+    // 5. Start playback & recorder cleanly (NO timeslice so MP4 moov header has full duration!)
     try {
       await videoEl.play();
     } catch {
@@ -298,13 +403,13 @@ export function VideoExportModal({
     setRecElapsedSec(0);
     setRecProgress(0);
     setStage('recording');
-    onRecordingStateChange(true);
-    recorder.start(250);
+    recorder.start();
 
     const drawLoop = () => {
       if (cancelledRef.current || !recorderRef.current || recorderRef.current.state === 'inactive') {
         return;
       }
+      recordEndClipTimeRef.current = Math.max(recordEndClipTimeRef.current, videoEl.currentTime || 0);
       renderExportCompositeFrame(outCtx, {
         videoEl,
         hudCanvas: getHudCanvas(),
@@ -332,6 +437,7 @@ export function VideoExportModal({
     clipDuration,
     customCaptionZh,
     dayBadge,
+    ensureAudioContext,
     getAudioCaptureStream,
     getHudCanvas,
     getLatestMood,
@@ -339,7 +445,6 @@ export function VideoExportModal({
     getVideoEl,
     includeAudio,
     onPreparePlaybackFromStart,
-    onRecordingStateChange,
     onSetCinemaMode,
     onToast,
     showAudioBar,

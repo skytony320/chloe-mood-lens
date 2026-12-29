@@ -788,14 +788,14 @@ export default function App() {
       <video
         ref={clipVideoRef}
         playsInline
-        loop
+        loop={!isExportingVideo}
         onLoadedMetadata={(e) => {
           const vid = e.currentTarget;
           setClipDuration(vid.duration || 0);
         }}
         onTimeUpdate={(e) => {
           const curr = e.currentTarget.currentTime || 0;
-          if (curr < prevClipTimeRef.current - 1.0) {
+          if (!isExportingVideo && curr < prevClipTimeRef.current - 1.0) {
             resetMonitorState();
             resetMoodTimeline();
           }
@@ -1582,6 +1582,7 @@ export default function App() {
           dayBadge={dayBadge}
           cinemaMode={cinemaMode}
           onSetCinemaMode={setCinemaMode}
+          ensureAudioContext={ensureAudioContext}
           getVideoEl={() => clipVideoRef.current}
           getHudCanvas={() => hudCanvasRef.current}
           getAudioCaptureStream={getCaptureAudioStream}

@@ -40,7 +40,7 @@ const MOOD_ACCENT_HEX: Record<MoodAccent, string> = {
 export function pickSupportedVideoFormat(): SupportedVideoFormat | null {
   if (typeof MediaRecorder === 'undefined') return null;
   const candidates: SupportedVideoFormat[] = [
-    { mimeType: 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', ext: 'mp4', label: 'MP4 (H.264)' },
+    { mimeType: 'video/mp4;codecs=avc1.640028,mp4a.40.2', ext: 'mp4', label: 'MP4 (H.264)' },
     { mimeType: 'video/mp4;codecs=avc1,mp4a.40.2', ext: 'mp4', label: 'MP4 (H.264)' },
     { mimeType: 'video/mp4', ext: 'mp4', label: 'MP4' },
     { mimeType: 'video/webm;codecs=vp9,opus', ext: 'webm', label: 'WebM (VP9)' },
@@ -294,6 +294,34 @@ export function renderExportCompositeFrame(
     ctx.font = `600 ${Math.round(14 * unit)}px ${MONO_FONT}`;
     ctx.fillText(texts.secondaryLine, tx, cardY + Math.round(88 * unit), maxTextW);
   }
+}
+
+export function waitForVideoSeek(
+  videoEl: HTMLVideoElement,
+  targetSec: number,
+  timeoutMs = 2000
+): Promise<void> {
+  const safeTarget = Math.max(0, targetSec);
+  if (Math.abs((videoEl.currentTime || 0) - safeTarget) < 0.04 && videoEl.readyState >= 2) {
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      videoEl.removeEventListener('seeked', finish);
+      resolve();
+    };
+    const timer = window.setTimeout(finish, timeoutMs);
+    videoEl.addEventListener('seeked', finish, { once: true });
+    try {
+      videoEl.currentTime = safeTarget;
+    } catch {
+      finish();
+    }
+  });
 }
 
 export async function captureExportPosterPng(
