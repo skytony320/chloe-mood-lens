@@ -1,4 +1,6 @@
 export const DEFAULT_GEMINI_MODEL = 'gemini-helium';
+export const DEFAULT_CF_AI_MODEL = '@cf/google/gemma-4-26b-a4b-it';
+export const DEFAULT_CF_WHISPER_MODEL = '@cf/openai/whisper-large-v3-turbo';
 export const CHLOE_BIRTH_DATE = '2026-08-26';
 
 export const BANNED_REMEDY_TERMS = [
@@ -588,6 +590,70 @@ export function extractTextFromVertexResponse(data) {
     .filter((p) => typeof p?.text === 'string')
     .map((p) => p.text)
     .join('');
+}
+
+export function buildWorkersAiMessages(payload, chloeContext, audioTranscript = '') {
+  const jsonSpec = [
+    '',
+    '【輸出格式（非常重要）】',
+    '請只輸出單一合法 JSON 物件，不要加任何 markdown 圍欄（```）或額外解釋文字。所有欄位必須完整填寫（香港繁體中文／廣東話）：',
+    '{"headlineZh":"10-20字重點標題","innerVoiceZh":"必須用 4 個月大女嬰嵐嵐自己嘅第一人稱口吻（我／嵐嵐）寫港式廣東話心聲；若 redFlagTriggered 為 true 則強制為空字串 \\"\\"","audioObservationZh":"對音訊或靜音狀態的客觀描述","visualObservationZh":"對畫面與微表情時間線的客觀描述","topCauses":[{"labelZh":"原因名稱","probabilityPct":70,"rationaleZh":"簡短理由"},{"labelZh":"次要原因","probabilityPct":30,"rationaleZh":"簡短理由"}],"careStepsZh":["安全實用建議1","安全實用建議2"],"redFlagTriggered":false,"redFlagReasonsZh":[],"disclaimerZh":"非醫療診斷免責提醒"}',
+  ].join('\n');
+
+  let userText = buildUserPromptText(payload, chloeContext);
+  if (audioTranscript && String(audioTranscript).trim()) {
+    userText += `\n【音訊語音辨識（Whisper）】${String(audioTranscript).trim().slice(0, 300)}`;
+  }
+
+  const userContent = [{ type: 'text', text: userText }];
+  for (const frame of payload.frames) {
+    userContent.push({
+      type: 'image_url',
+      image_url: { url: `data:${frame.mime_type};base64,${frame.data}` },
+    });
+  }
+
+  return [
+    { role: 'system', content: `${buildSystemInstruction()}\n${jsonSpec}` },
+    { role: 'user', content: userContent },
+  ];
+}
+
+export function extractTextFromWorkersAiResponse(result) {
+  if (!result) return '';
+  const choiceContent = result?.choices?.[0]?.message?.content;
+  if (typeof choiceContent === 'string' && choiceContent.trim()) {
+    return choiceContent;
+  }
+  if (typeof result.response === 'string') return result.response;
+  if (result.response && typeof result.response === 'object') {
+    return JSON.stringify(result.response);
+  }
+  return '';
+}
+
+export function extractJsonFromModelText(rawText) {
+  if (typeof rawText !== 'string') return {};
+  const trimmed = rawText.trim();
+  if (!trimmed) return {};
+  const unfenced = trimmed
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  try {
+    return JSON.parse(unfenced);
+  } catch {
+    const first = unfenced.indexOf('{');
+    const last = unfenced.lastIndexOf('}');
+    if (first >= 0 && last > first) {
+      try {
+        return JSON.parse(unfenced.slice(first, last + 1));
+      } catch {
+        return {};
+      }
+    }
+    return {};
+  }
 }
 
 export function extractTextFromInteractionResponse(data) {

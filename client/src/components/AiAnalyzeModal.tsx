@@ -63,6 +63,13 @@ interface AiAnalyzeModalProps {
   moodRibbon: MoodRibbonSample[];
 }
 
+function formatModelBadge(modelId: string): string {
+  if (modelId.includes('gemma-4-26b')) return 'Gemma 4 26B';
+  if (modelId.includes('llama-4-scout')) return 'Llama 4 Scout';
+  if (modelId.includes('mistral-small-3.1')) return 'Mistral Small 3.1';
+  return modelId;
+}
+
 type Stage = 'setup' | 'capturing' | 'analyzing' | 'result';
 
 export function AiAnalyzeModal({
@@ -361,7 +368,7 @@ export function AiAnalyzeModal({
             </h2>
             {!isRedFlagResult && (
               <span className="shrink-0 rounded-full border border-teal-300/35 bg-teal-400/15 px-2 py-0.5 font-mono-hud text-[9.5px] font-semibold text-teal-200">
-                {activeModel}
+                {formatModelBadge(activeModel)}
               </span>
             )}
           </div>
@@ -616,7 +623,7 @@ export function AiAnalyzeModal({
                 )}
               </button>
               <p className="text-center text-[10px] text-slate-400">
-                強制 <code className="text-teal-300">store: false</code>・分析完不於雲端留存影像／音訊
+                無雲端留存（即時分析完即棄，不保存影像／音訊）
               </p>
             </>
           )}
