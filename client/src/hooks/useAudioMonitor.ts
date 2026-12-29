@@ -34,6 +34,7 @@ export function useAudioMonitor() {
 
   const audioCtxRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
+  const mediaDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
   const currentSourceRef = useRef<AudioNode | null>(null);
   const attachedModeRef = useRef<'none' | 'mic' | 'video'>('none');
   const timeDomainRef = useRef<Float32Array<ArrayBuffer> | null>(null);
@@ -62,6 +63,7 @@ export function useAudioMonitor() {
       analyser.smoothingTimeConstant = 0.72;
       audioCtxRef.current = ctx;
       analyserRef.current = analyser;
+      mediaDestRef.current = ctx.createMediaStreamDestination();
       timeDomainRef.current = new Float32Array(new ArrayBuffer(analyser.fftSize * 4));
       freqDomainRef.current = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
     }
@@ -223,6 +225,9 @@ export function useAudioMonitor() {
 
       source.connect(analyser);
       analyser.connect(ctx.destination);
+      if (mediaDestRef.current) {
+        analyser.connect(mediaDestRef.current);
+      }
       currentSourceRef.current = source;
       attachedModeRef.current = 'video';
       startPolling();
@@ -260,6 +265,10 @@ export function useAudioMonitor() {
     setTelemetry(fresh);
   }, []);
 
+  const getCaptureAudioStream = useCallback((): MediaStream | null => {
+    return mediaDestRef.current?.stream ?? null;
+  }, []);
+
   useEffect(() => {
     return () => {
       stopPolling();
@@ -283,5 +292,6 @@ export function useAudioMonitor() {
     cycleSensitivity,
     resetSilenceTimer,
     resetMonitorState,
+    getCaptureAudioStream,
   };
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, ty
 import {
   BookOpen,
   Camera,
+  Clapperboard,
   Download,
   Film,
   FolderUp,
@@ -18,9 +19,10 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
-import type { BestShotItem, InputMode, MoodAccent, MoodRibbonSample } from './types/hud';
+import type { BestShotItem, InputMode, MoodAccent, MoodAssessment, MoodRibbonSample } from './types/hud';
 import { MoodCatalogModal } from './components/MoodCatalogModal';
 import { AiAnalyzeModal } from './components/AiAnalyzeModal';
+import { VideoExportModal } from './components/VideoExportModal';
 
 const MOOD_RIBBON_BG: Record<MoodAccent, string> = {
   emerald: 'bg-emerald-400',
@@ -102,11 +104,14 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [aiModalOpen, setAiModalOpen] = useState(false);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [isExportingVideo, setIsExportingVideo] = useState(false);
   const [bestShots, setBestShots] = useState<BestShotItem[]>([]);
   const [previewShot, setPreviewShot] = useState<BestShotItem | null>(null);
 
   const cinemaModeRef = useRef(false);
   const isLowLightRef = useRef(false);
+  const latestMoodRef = useRef<MoodAssessment | null>(null);
   const prevClipTimeRef = useRef(0);
   const lastAutoShotAtRef = useRef(0);
   const autoShotInFlightRef = useRef(false);
@@ -170,6 +175,7 @@ export default function App() {
     cycleSensitivity,
     resetSilenceTimer,
     resetMonitorState,
+    getCaptureAudioStream,
   } = useAudioMonitor();
 
   const showToast = useCallback((message: string) => {
@@ -412,6 +418,10 @@ export default function App() {
     bestShotsRef.current = bestShots;
   }, [bestShots]);
 
+  useEffect(() => {
+    latestMoodRef.current = currentMood;
+  }, [currentMood]);
+
   const handleBackToIdle = useCallback(() => {
     detach();
     stopCameraStream();
@@ -421,6 +431,8 @@ export default function App() {
     setSettingsOpen(false);
     setCatalogOpen(false);
     setAiModalOpen(false);
+    setExportModalOpen(false);
+    setIsExportingVideo(false);
     setMode('idle');
   }, [cleanupClipUrl, clearBestShots, detach, resetTracking, stopCameraStream]);
 
@@ -549,7 +561,7 @@ export default function App() {
 
   // Auto Best-Shot watcher (captures sweetest smile >= 84% or yawn automatically)
   useEffect(() => {
-    if (!autoCaptureEnabled || mode === 'idle' || !currentMood?.autoCaptureReason) return;
+    if (!autoCaptureEnabled || isExportingVideo || mode === 'idle' || !currentMood?.autoCaptureReason) return;
     const now = performance.now();
     if (now - lastAutoShotAtRef.current < 3500 || autoShotInFlightRef.current) return;
 
@@ -604,7 +616,7 @@ export default function App() {
         autoShotInFlightRef.current = false;
       }
     })();
-  }, [autoCaptureEnabled, currentMood, dayBadge, facingMode, mode, showToast, telemetryRef]);
+  }, [autoCaptureEnabled, currentMood, dayBadge, facingMode, isExportingVideo, mode, showToast, telemetryRef]);
 
   // Summarize up to 3 distinct mood transitions inside the 15s ribbon
   const ribbonJourney = useMemo(() => {
@@ -1078,6 +1090,23 @@ export default function App() {
                     {unlockedMoodIds.length}/40
                   </span>
                 </button>
+
+                {mode === 'video' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSettingsOpen(false);
+                      setExportModalOpen(true);
+                    }}
+                    className="flex w-full items-center justify-between rounded-xl border border-sky-400/35 bg-sky-500/15 px-3 py-2 font-semibold text-sky-100 active:scale-95 transition"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Clapperboard className="h-3.5 w-3.5 text-sky-300" />
+                      <span>匯出字幕短片</span>
+                    </span>
+                    <span className="font-mono-hud text-[9.5px] text-sky-200">MP4</span>
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -1302,8 +1331,8 @@ export default function App() {
 
             {/* Video playback scrubber */}
             {mode === 'video' && (
-              <div className="glass-panel flex items-center gap-2.5 rounded-2xl px-3.5 py-2">
-                <span className="font-mono-hud text-[10px] text-slate-300 w-9">
+              <div className="glass-panel flex items-center gap-2 rounded-2xl px-3 py-2">
+                <span className="font-mono-hud text-[10px] text-slate-300 w-8">
                   {formatClipTime(clipTime)}
                 </span>
                 <input
@@ -1316,9 +1345,18 @@ export default function App() {
                   className="hud-slider flex-1"
                   aria-label="短片進度"
                 />
-                <span className="font-mono-hud text-[10px] text-slate-400 w-9 text-right">
+                <span className="font-mono-hud text-[10px] text-slate-400 w-8 text-right">
                   {formatClipTime(clipDuration)}
                 </span>
+                <button
+                  type="button"
+                  onClick={() => setExportModalOpen(true)}
+                  aria-label="匯出字幕短片"
+                  className="flex shrink-0 items-center gap-1 rounded-full border border-teal-300/50 bg-teal-400/20 px-2.5 py-0.5 text-[10px] font-bold text-teal-100 active:scale-95 transition"
+                >
+                  <Clapperboard className="h-3 w-3 text-teal-300" />
+                  <span>匯出</span>
+                </button>
               </div>
             )}
 
@@ -1533,6 +1571,31 @@ export default function App() {
         currentMood={currentMood}
         moodRibbon={moodRibbon}
       />
+
+      {/* Phase 3B Imported Clip HUD + Subtitle Burn-In Export Studio */}
+      {mode === 'video' && (
+        <VideoExportModal
+          open={exportModalOpen}
+          onClose={() => setExportModalOpen(false)}
+          clipName={clipName}
+          clipDuration={clipDuration}
+          dayBadge={dayBadge}
+          cinemaMode={cinemaMode}
+          onSetCinemaMode={setCinemaMode}
+          getVideoEl={() => clipVideoRef.current}
+          getHudCanvas={() => hudCanvasRef.current}
+          getAudioCaptureStream={getCaptureAudioStream}
+          getLatestMood={() => latestMoodRef.current}
+          getLatestTelemetry={() => telemetryRef.current}
+          onPreparePlaybackFromStart={() => {
+            prevClipTimeRef.current = 0;
+            resetMonitorState();
+            resetMoodTimeline();
+          }}
+          onRecordingStateChange={setIsExportingVideo}
+          onToast={showToast}
+        />
+      )}
     </div>
   );
 }
